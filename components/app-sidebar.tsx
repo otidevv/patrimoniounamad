@@ -11,6 +11,7 @@ import {
   ClipboardList,
   FileText,
   Home,
+  KeyRound,
   LogOut,
   MapPin,
   Package,
@@ -20,6 +21,7 @@ import {
   Settings,
   Settings2,
   Shield,
+  ShoppingCart,
   User,
   Users,
   type LucideIcon,
@@ -87,6 +89,7 @@ const menuPatrimonio: MenuItem[] = [
   { title: "Inventario Físico", url: "/dashboard/patrimonio/inventario", icon: ClipboardList, modulo: "INVENTARIO" },
   { title: "Mis Verificaciones", url: "/dashboard/patrimonio/mis-verificaciones", icon: ClipboardCheck, modulo: "BIENES" },
   { title: "Generar Etiquetas", url: "/dashboard/patrimonio/etiquetas", icon: Package, modulo: "BIENES" },
+  { title: "Licencias", url: "/dashboard/licencias", icon: KeyRound, modulo: "LICENCIAS" },
   { title: "Reportes", url: "/dashboard/patrimonio/reportes", icon: BarChart3, modulo: "REPORTES" },
 ]
 
@@ -101,6 +104,7 @@ const menuTramite: MenuItem[] = [
 
 const menuReportes: MenuItem[] = [
   { title: "Reportes", url: "/dashboard/reportes", icon: BarChart3, modulo: "REPORTES" },
+  { title: "Compras", url: "/dashboard/reportes/compras", icon: ShoppingCart, modulo: "REPORTES" },
   { title: "Documentos", url: "/dashboard/documentos", icon: FileText, modulo: "DOCUMENTOS" },
 ]
 

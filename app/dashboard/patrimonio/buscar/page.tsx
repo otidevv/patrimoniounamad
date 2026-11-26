@@ -35,9 +35,11 @@ import {
   Check,
   Keyboard,
   Lightbulb,
+  FileSpreadsheet,
   type LucideIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { exportarBusquedaBienesExcel } from "@/lib/excel-export-busqueda"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { BarcodeScanner } from "@/components/barcode-scanner"
 import { Button } from "@/components/ui/button"
@@ -189,6 +191,9 @@ function SectionTitle({
   )
 }
 
+// La lista se pagina en pantalla; este es el tope que se pide al SIGA
+const LIMITE_DESCRIPCION = 500
+
 export default function BuscarBienPage() {
   const [codigo, setCodigo] = useState("")
   const [descripcion, setDescripcion] = useState("")
@@ -208,6 +213,9 @@ export default function BuscarBienPage() {
   const [paginaActual, setPaginaActual] = useState(1)
   const [personaBusqueda, setPersonaBusqueda] = useState<string | null>(null)
   const [filtroDependencia, setFiltroDependencia] = useState<string>("todas")
+  // Texto de la última búsqueda, para la cabecera del Excel
+  const [textoBuscado, setTextoBuscado] = useState("")
+  const [exportando, setExportando] = useState(false)
   const [activeTab, setActiveTab] = useState<string>("codigo")
   const [copiado, setCopiado] = useState(false)
   const itemsPorPagina = 10
@@ -271,10 +279,11 @@ export default function BuscarBienPage() {
     setPersonaBusqueda(null)
     setFiltroDependencia("todas")
     setBusquedaRealizada("descripcion")
+    setTextoBuscado(texto)
 
     try {
       const response = await fetch(
-        `/api/patrimonio/buscar?descripcion=${encodeURIComponent(texto)}`
+        `/api/patrimonio/buscar?descripcion=${encodeURIComponent(texto)}&limit=${LIMITE_DESCRIPCION}`
       )
       const data = await response.json()
       if (rid !== requestIdRef.current) return
@@ -293,6 +302,27 @@ export default function BuscarBienPage() {
     }
   }
 
+  const descargarExcel = async (lista: BienPatrimonial[]) => {
+    const etiquetas: Record<string, string> = {
+      descripcion: "Búsqueda por descripción",
+      documento: "Bienes asignados al DNI",
+      serie: "Búsqueda por serie",
+    }
+    const criterio = [
+      `${etiquetas[busquedaRealizada ?? ""] ?? "Búsqueda"}: "${textoBuscado}"`,
+      personaBusqueda,
+      filtroDependencia !== "todas" && `Dependencia: ${filtroDependencia}`,
+    ].filter(Boolean).join(" · ")
+    setExportando(true)
+    try {
+      await exportarBusquedaBienesExcel(lista, criterio)
+    } catch {
+      setError("No se pudo generar el Excel")
+    } finally {
+      setExportando(false)
+    }
+  }
+
   const buscarPorDocumento = async (q?: string) => {
     const texto = (q ?? documento).trim()
     if (!texto) return
@@ -306,6 +336,7 @@ export default function BuscarBienPage() {
     setPersonaBusqueda(null)
     setFiltroDependencia("todas")
     setBusquedaRealizada("documento")
+    setTextoBuscado(texto)
 
     try {
       const response = await fetch(
@@ -351,6 +382,7 @@ export default function BuscarBienPage() {
     setPersonaBusqueda(null)
     setFiltroDependencia("todas")
     setBusquedaRealizada("serie")
+    setTextoBuscado(texto)
 
     try {
       const response = await fetch(
@@ -1552,9 +1584,14 @@ export default function BuscarBienPage() {
                             de {bienes.length}
                           </span>
                         )}
+                        {busquedaRealizada === "descripcion" && bienes.length >= LIMITE_DESCRIPCION && (
+                          <span className="ml-2 text-xs font-normal text-amber-700">
+                            (se muestran los primeros {LIMITE_DESCRIPCION}; agrega más palabras para acotar)
+                          </span>
+                        )}
                       </h3>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       {dependenciasUnicas.length > 1 && (
                         <Select
                           value={filtroDependencia}
@@ -1589,6 +1626,20 @@ export default function BuscarBienPage() {
                         {Math.min(indiceFin, bienesFiltrados.length)} /{" "}
                         {bienesFiltrados.length}
                       </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => descargarExcel(bienesFiltrados)}
+                        disabled={exportando}
+                        className="border-slate-200 bg-white"
+                      >
+                        {exportando ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <FileSpreadsheet className="mr-2 h-4 w-4 text-emerald-700" />
+                        )}
+                        Descargar Excel
+                      </Button>
                     </div>
                   </div>
                 </div>

@@ -87,6 +87,7 @@ model Usuario {
   transferenciasEnviadas     TransferenciaBien[]      @relation("TransferenciasEnviadas")
   transferenciasRecibidas    TransferenciaBien[]      @relation("TransferenciasRecibidas")
   bienesSobrantesRegistrados BienSobrante[]
+  licenciasRegistradas       Licencia[]               @relation("LicenciaRegistradaPor")
   createdAt                  DateTime                 @default(now())
   updatedAt                  DateTime                 @updatedAt
 
@@ -145,6 +146,7 @@ model Dependencia {
   historialDocumentos DocumentoHistorial[]
   // Relaciones del inventario físico
   sesionesInventario  SesionInventario[]
+  licencias           Licencia[]
   activo              Boolean              @default(true)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
@@ -286,6 +288,7 @@ enum Modulo {
   // Nuevos módulos
   SEDES // Gestión de Sedes
   TRAMITE // Trámite Documentario
+  LICENCIAS // Licencias de software y suscripciones
 }
 
 // Permisos por rol y módulo
@@ -819,4 +822,43 @@ model BienSobrante {
   createdAt           DateTime          @default(now())
 
   @@map("bienes_sobrantes")
+}
+
+// ========================================
+// LICENCIAS DE SOFTWARE Y SUSCRIPCIONES
+// ========================================
+
+// El SIGA registra la orden de compra/servicio pero no la vigencia de la
+// licencia; aquí se completa ese dato para controlar vencimientos.
+model Licencia {
+  id              String       @id @default(cuid())
+  nombre          String // Ej: "Antivirus corporativo", "Microsoft 365"
+  tipo            String       @default("OTRO") // Valores en TIPOS_LICENCIA (lib/licencias.ts)
+  descripcion     String?
+  proveedor       String?
+  cantidad        Int? // Número de licencias/usuarios
+  montoSoles      Float?
+  // Orden del SIGA de la que proviene (null si se registró a mano)
+  sigaAnoEje      Int?
+  sigaTipoBien    String? // "B" orden de compra, "S" orden de servicio
+  sigaNroOrden    Int?
+  sigaItem        String? // Código de catálogo GG.CC.FFFF.IIII
+  fechaOrden      DateTime?
+  fechaInicio     DateTime?
+  fechaFin        DateTime? // null = perpetua o sin fecha conocida
+  dependenciaId   String?
+  dependencia     Dependencia? @relation(fields: [dependenciaId], references: [id])
+  responsable     String? // Persona u oficina que administra la licencia
+  observaciones   String?
+  renovable       Boolean      @default(true)
+  activo          Boolean      @default(true) // false = dada de baja / no se renovará
+  registradoPorId String?
+  registradoPor   Usuario?     @relation("LicenciaRegistradaPor", fields: [registradoPorId], references: [id])
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([sigaAnoEje, sigaTipoBien, sigaNroOrden, sigaItem])
+  @@index([fechaFin])
+  @@index([tipo])
+  @@map("licencias")
 }

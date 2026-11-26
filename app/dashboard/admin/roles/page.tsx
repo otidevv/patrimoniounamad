@@ -94,6 +94,7 @@ const GRUPOS_MODULOS = [
       { value: "TRANSFERENCIAS", label: "Transferencias", descripcion: "Transferir bienes entre dependencias" },
       { value: "REPORTES", label: "Reportes", descripcion: "Generación de reportes" },
       { value: "DOCUMENTOS", label: "Documentos", descripcion: "Gestión documental" },
+      { value: "LICENCIAS", label: "Licencias y Suscripciones", descripcion: "Vigencia de licencias de software adquiridas por orden de compra o servicio" },
     ],
   },
   {

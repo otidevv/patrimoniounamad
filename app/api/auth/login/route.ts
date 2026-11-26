@@ -85,8 +85,11 @@ export async function POST(request: NextRequest) {
 
     // Guardar token en cookie
     const cookieStore = await cookies()
-    // secure: true solo cuando HTTPS esté habilitado (producción real)
-    const isHttps = process.env.HTTPS_ENABLED === "true"
+    // secure: true solo cuando HTTPS esté habilitado y la petición llegue por HTTPS
+    // (nginx envía X-Forwarded-Proto; el acceso local http://192.168.254.63:8007 usa http)
+    const isHttps =
+      process.env.HTTPS_ENABLED === "true" &&
+      request.headers.get("x-forwarded-proto") !== "http"
 
     cookieStore.set("auth-token", token, {
       httpOnly: true,

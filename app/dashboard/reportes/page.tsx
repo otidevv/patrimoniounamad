@@ -8,6 +8,7 @@ import {
   Package,
   PackagePlus,
   Search,
+  ShoppingCart,
   Users,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -74,6 +75,15 @@ const submodulos: Submodulo[] = [
     icono: MapPin,
     color: "bg-orange-500",
     href: "/dashboard/reportes/sedes",
+  },
+  {
+    id: "compras",
+    nombre: "Compras de la UNAMAD",
+    descripcion:
+      "Qué compró la universidad en el año (papel bond, útiles, tóner, equipos, servicios…), clasificado por grupo, familia e ítem del catálogo SIGA.",
+    icono: ShoppingCart,
+    color: "bg-rose-600",
+    href: "/dashboard/reportes/compras",
   },
 ]
 

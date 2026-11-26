@@ -544,7 +544,8 @@ async function main() {
         case "RESPONSABLE":
           permisoData = {
             ...permisoData,
-            ver: !modulosAdmin.includes(modulo),
+            // Licencias: solo ADMIN y JEFE_PATRIMONIO (se habilita desde Roles y Permisos)
+            ver: !modulosAdmin.includes(modulo) && modulo !== "LICENCIAS",
             crear: ["BIENES", "INVENTARIO", "TRAMITE"].includes(modulo),
             editar: ["BIENES", "INVENTARIO", "TRAMITE"].includes(modulo),
             eliminar: false,

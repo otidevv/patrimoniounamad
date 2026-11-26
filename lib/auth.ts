@@ -175,3 +175,11 @@ export async function getUserPermisos(): Promise<PermisosMap> {
   }
 }
 
+
+export type AccionPermiso = "ver" | "crear" | "editar" | "eliminar" | "reportes"
+
+// Verifica si el usuario de la sesión tiene la acción sobre el módulo
+export async function tienePermiso(modulo: Modulo, accion: AccionPermiso): Promise<boolean> {
+  const permisos = await getUserPermisos()
+  return permisos[modulo]?.[accion] === true
+}

@@ -1,4 +1,5 @@
 import sql from "mssql"
+import { terminosBusquedaDescripcion } from "@/lib/busqueda-descripcion"
 
 // Configuración de conexión a SQL Server (SIGA)
 const config: sql.config = {
@@ -236,11 +237,22 @@ export async function buscarBienesPorDescripcion(
   limit: number = 50
 ): Promise<BienPatrimonial[]> {
   try {
+    const grupos = terminosBusquedaDescripcion(descripcion)
+    if (grupos.length === 0) return []
+
     const poolConnection = await getConnection()
-    const result = await poolConnection
-      .request()
-      .input("descripcion", sql.VarChar(200), `%${descripcion}%`)
-      .input("limit", sql.Int, limit)
+    const request = poolConnection.request().input("limit", sql.Int, limit)
+
+    // Cada palabra debe aparecer (AND); dentro de una palabra, cualquier
+    // sinónimo (OR). CI_AI: no distingue mayúsculas ni tildes.
+    const condiciones = grupos.map((patrones, i) =>
+      "(" + patrones.map((patron, j) => {
+        request.input(`t${i}_${j}`, sql.VarChar(200), patron)
+        return `pat.DESCRIPCION COLLATE Modern_Spanish_CI_AI LIKE @t${i}_${j}`
+      }).join(" OR ") + ")"
+    ).join(" AND ")
+
+    const result = await request
       .query(`
         SELECT TOP (@limit)
           pat.CODIGO_ACTIVO AS codigo_patrimonial,
@@ -299,7 +311,7 @@ export async function buscarBienesPorDescripcion(
             AND eta.SECUENCIA = pat.SECUENCIA
             AND eta.CODIGO_COLOR IS NOT NULL
         ) col
-        WHERE pat.DESCRIPCION LIKE @descripcion
+        WHERE ${condiciones}
           AND pat.ESTADO = 1
         ORDER BY pat.CODIGO_ACTIVO
       `)
@@ -1074,4 +1086,155 @@ export async function verificarConexion(): Promise<boolean> {
     console.error("Error de conexión a SIGA:", error)
     return false
   }
+}
+
+// Orden de compra/servicio del SIGA que corresponde a una licencia o suscripción
+export interface OrdenLicenciaSiga {
+  ano_eje: number
+  tipo_bien: string // "B" compra, "S" servicio
+  nro_orden: number
+  item_codigo: string
+  nombre_item: string | null
+  cantidad: number | null
+  monto_soles: number | null
+  proveedor: string | null
+  ruc: string | null
+  fecha_orden: Date | null
+  fecha_recepcion: Date | null
+  concepto: string | null
+}
+
+// Listar órdenes de licencias de software y suscripciones desde un año.
+// El SIGA no guarda la vigencia: solo la orden, el ítem y el proveedor.
+export async function listarOrdenesLicenciaSiga(anioDesde: number): Promise<OrdenLicenciaSiga[]> {
+  try {
+    const poolConnection = await getConnection()
+    const result = await poolConnection
+      .request()
+      .input("anio", sql.Int, anioDesde)
+      .query(`
+        SELECT
+          o.ANO_EJE AS ano_eje,
+          o.TIPO_BIEN AS tipo_bien,
+          o.NRO_ORDEN AS nro_orden,
+          i.GRUPO_BIEN + '.' + i.CLASE_BIEN + '.' + i.FAMILIA_BIEN + '.' + i.ITEM_BIEN AS item_codigo,
+          cat.NOMBRE_ITEM AS nombre_item,
+          i.CANT_ITEM AS cantidad,
+          i.PREC_TOT_SOLES AS monto_soles,
+          cnt.NOMBRE_PROV AS proveedor,
+          cnt.NRO_RUC AS ruc,
+          o.FECHA_ORDEN AS fecha_orden,
+          o.FECHA_RECEPCION AS fecha_recepcion,
+          CAST(o.CONCEPTO AS VARCHAR(1000)) AS concepto
+        FROM SIG_ORDEN_ITEM i
+        INNER JOIN SIG_ORDEN_ADQUISICION o
+          ON o.ANO_EJE = i.ANO_EJE
+          AND o.SEC_EJEC = i.SEC_EJEC
+          AND o.NRO_ORDEN = i.NRO_ORDEN
+          AND o.TIPO_BIEN = i.TIPO_BIEN
+        LEFT JOIN CATALOGO_BIEN_SERV cat
+          ON cat.SEC_EJEC = i.SEC_EJEC
+          AND cat.TIPO_BIEN = i.TIPO_BIEN
+          AND cat.GRUPO_BIEN = i.GRUPO_BIEN
+          AND cat.CLASE_BIEN = i.CLASE_BIEN
+          AND cat.FAMILIA_BIEN = i.FAMILIA_BIEN
+          AND cat.ITEM_BIEN = i.ITEM_BIEN
+        LEFT JOIN SIG_CONTRATISTAS cnt ON cnt.PROVEEDOR = o.PROVEEDOR
+        WHERE o.ANO_EJE >= @anio
+          AND o.ESTADO <> '4' -- anuladas
+          AND (
+            -- 14.04.0003 software (inc. licencia) / 14.04.0004 licencias y certificados
+            (i.TIPO_BIEN = 'B' AND i.GRUPO_BIEN = '14' AND i.CLASE_BIEN = '04' AND i.FAMILIA_BIEN IN ('0003', '0004'))
+            -- 94.25 servicios de licencias y suscripciones de software
+            OR (i.TIPO_BIEN = 'S' AND i.GRUPO_BIEN = '94' AND i.CLASE_BIEN = '25')
+            OR cat.NOMBRE_ITEM LIKE '%LICENCIA DE SOFTWARE%'
+            OR cat.NOMBRE_ITEM LIKE '%SUSCRIPCI%'
+          )
+        ORDER BY o.FECHA_ORDEN DESC, o.NRO_ORDEN DESC
+      `)
+
+    return result.recordset as OrdenLicenciaSiga[]
+  } catch (error) {
+    console.error("Error al listar órdenes de licencias en SIGA:", error)
+    throw error
+  }
+}
+
+// ---------------------------------------------------------------------------
+// COMPRAS (órdenes de compra y de servicio) clasificadas por catálogo SIGA
+// ---------------------------------------------------------------------------
+
+// Un ítem de una orden de compra (B) o de servicio (S), con montos netos de
+// rebajas/ampliaciones (MNTO_SOLES_MODIF, CANT_MODIF). Montos con IGV.
+export interface ItemCompraSiga {
+  tipo_bien: "B" | "S"
+  nro_orden: number
+  fecha_orden: string | null
+  grupo_codigo: string
+  grupo_nombre: string | null
+  familia_codigo: string
+  familia_nombre: string | null
+  item_codigo: string
+  item_nombre: string | null
+  unidad: string | null
+  cantidad: number
+  monto_soles: number
+  es_activo: boolean
+  proveedor: string | null
+  ruc: string | null
+}
+
+export async function listarComprasSiga(anio: number): Promise<ItemCompraSiga[]> {
+  const poolConnection = await getConnection()
+  const result = await poolConnection
+    .request()
+    .input("anio", sql.Int, anio)
+    .query(`
+      SELECT
+        i.TIPO_BIEN AS tipo_bien,
+        CAST(o.NRO_ORDEN AS INT) AS nro_orden,
+        CONVERT(VARCHAR(10), o.FECHA_ORDEN, 23) AS fecha_orden,
+        i.GRUPO_BIEN AS grupo_codigo,
+        g.NOMBRE_GRUPO AS grupo_nombre,
+        i.GRUPO_BIEN + '.' + i.CLASE_BIEN + '.' + i.FAMILIA_BIEN AS familia_codigo,
+        f.NOMBRE_FAM AS familia_nombre,
+        i.GRUPO_BIEN + '.' + i.CLASE_BIEN + '.' + i.FAMILIA_BIEN + '.' + i.ITEM_BIEN AS item_codigo,
+        cat.NOMBRE_ITEM AS item_nombre,
+        um.ABREVIATURA AS unidad,
+        CAST(i.CANT_ITEM + ISNULL(i.CANT_MODIF, 0) AS FLOAT) AS cantidad,
+        CAST(i.PREC_TOT_SOLES + ISNULL(i.MNTO_SOLES_MODIF, 0) AS FLOAT) AS monto_soles,
+        CAST(CASE WHEN f.FLAG_ACTIVO = 'S' THEN 1 ELSE 0 END AS BIT) AS es_activo,
+        cnt.NOMBRE_PROV AS proveedor,
+        cnt.NRO_RUC AS ruc
+      FROM SIG_ORDEN_ITEM i
+      INNER JOIN SIG_ORDEN_ADQUISICION o
+        ON o.ANO_EJE = i.ANO_EJE
+        AND o.SEC_EJEC = i.SEC_EJEC
+        AND o.NRO_ORDEN = i.NRO_ORDEN
+        AND o.TIPO_BIEN = i.TIPO_BIEN
+      LEFT JOIN GRUPO_BIEN_SERV g
+        ON g.TIPO_BIEN = i.TIPO_BIEN AND g.GRUPO_BIEN = i.GRUPO_BIEN
+      LEFT JOIN FAMILIA_BIEN_SERV f
+        ON f.TIPO_BIEN = i.TIPO_BIEN
+        AND f.GRUPO_BIEN = i.GRUPO_BIEN
+        AND f.CLASE_BIEN = i.CLASE_BIEN
+        AND f.FAMILIA_BIEN = i.FAMILIA_BIEN
+      LEFT JOIN CATALOGO_BIEN_SERV cat
+        ON cat.SEC_EJEC = i.SEC_EJEC
+        AND cat.TIPO_BIEN = i.TIPO_BIEN
+        AND cat.GRUPO_BIEN = i.GRUPO_BIEN
+        AND cat.CLASE_BIEN = i.CLASE_BIEN
+        AND cat.FAMILIA_BIEN = i.FAMILIA_BIEN
+        AND cat.ITEM_BIEN = i.ITEM_BIEN
+      LEFT JOIN UNIDAD_MEDIDA um ON um.UNIDAD_MEDIDA = i.UNIDAD_MEDIDA
+      LEFT JOIN SIG_CONTRATISTAS cnt ON cnt.PROVEEDOR = o.PROVEEDOR
+      WHERE o.ANO_EJE = @anio
+        AND o.ESTADO <> '4' -- anuladas
+        AND i.TIPO_BIEN IN ('B', 'S')
+        -- ítems rebajados por completo
+        AND i.PREC_TOT_SOLES + ISNULL(i.MNTO_SOLES_MODIF, 0) > 0
+      ORDER BY o.FECHA_ORDEN, o.NRO_ORDEN
+    `)
+
+  return result.recordset as ItemCompraSiga[]
 }

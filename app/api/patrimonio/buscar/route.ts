@@ -25,7 +25,9 @@ export async function GET(request: NextRequest) {
     const descripcion = searchParams.get("descripcion")
     const documento = searchParams.get("documento")
     const serie = searchParams.get("serie")
-    const limit = parseInt(searchParams.get("limit") || "50")
+    // Tope para no traer media base del SIGA en una sola consulta
+    const limitPedido = parseInt(searchParams.get("limit") || "50")
+    const limit = Number.isInteger(limitPedido) && limitPedido > 0 ? Math.min(limitPedido, 1000) : 50
 
     // Verificar conexión primero
     const conexionOk = await verificarConexion()
